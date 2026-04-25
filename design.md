@@ -1360,9 +1360,9 @@ export function buildOrder(cart: CartItem[], sessionId: number, paymentMethodId:
 
 ```ts
 // lib/tax.ts
-// Supports price_include / price_exclude taxes
-// Multiple taxes per product
-// Rounding per Odoo rules
+// DISPLAY-ONLY helper for cart UX.
+// Final payable/tax authority stays with Odoo create_from_ui.
+// Never persist frontend tax computation as accounting truth.
 export function computeTaxes(lines: CartItem[], taxesMap: Record<number, Tax[]>) {
   let totalTax = 0;
   const computed = lines.map(l => {
@@ -1380,11 +1380,14 @@ export function computeTaxes(lines: CartItem[], taxesMap: Record<number, Tax[]>)
 }
 ```
 
+Hardening rule: build order payload with correct `tax_ids` on lines, set `amount_tax` as non-authoritative at client side, and let Odoo return final totals.
+
 ### Idempotency Guard
 
 ```ts
 // Prevent duplicate orders on retry / offline sync
-// Redis key: order:{uid}   TTL: 1 hour
+// Redis key: order:{uid}
+// Store uid -> odoo_order_id mapping; do not depend only on short TTL.
 export async function ensureIdempotent(uid: string) {
   const exists = await redis.get(`order:${uid}`);
   if (exists) throw new Error('Duplicate order');
@@ -1396,11 +1399,9 @@ export async function ensureIdempotent(uid: string) {
 ### Inventory Locking (Oversell Prevention)
 
 ```ts
-// Check stock before finalising order
-// Optimistic lock via Redis NX (5s TTL)
-await redis.set(`lock:product:${id}`, '1', 'NX', 'EX', 5);
-// After order: Odoo reduces stock atomically
-// UI: if lock fails → "Item out of stock" toast + remove from cart CTA
+// Advisory only (optional UX hint).
+// Authoritative stock/session/tax validation must remain in Odoo create_from_ui.
+// Never reject final billing exclusively from frontend lock/pre-check.
 ```
 
 ### Payment Webhook Reconciliation
