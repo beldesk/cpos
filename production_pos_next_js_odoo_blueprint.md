@@ -733,3 +733,60 @@ System guarantees:
 
 This is **enterprise production ready**.
 
+
+
+Phase 3 non-AI work is implemented and validated. AI-related items are left pending as requested:
+
+Pending: WhatsApp menu update via AI agent
+Pending: AI decisions dashboard
+Pending: cashier prediction engine / ML recommendations
+
+
+
+Compliance & money (high priority)
+IRN failure queue — IndexedDB (or extend offline DB) for failed IRN requests; service worker / interval retry; write-back to Odoo account.move / EDI when NIC recovers.
+GSTR-1 export path — One stable export from your stack (or deep-link into Odoo) and UI copy that matches what you promise on sales calls.
+Cash rounding — Policy from Odoo currency / POS config; one formula on pos.order payload and receipt.
+Customer on-account / pay later — Payment method + partner receivable; block or warn over limit; show balance on customer chip (data from Odoo).
+Tips — Overpayment flow → tip fields Odoo supports for POS, receipt line.
+Catalog & selling (retail / QSR)
+Product variants — Template/attributes in UI → resolve to product.product before add-to-cart.
+Native Odoo 17 combos (if you use them) — Load combo data; cart lines with parent/chosen options per Odoo.
+“Free-form” bundles (non-AI) — JSON rules on product/custom field; deterministic evaluator in cart (no LLM).
+Loyalty — loyalty.program / cards / points display and application at payment (per Odoo POS patterns).
+Restaurant
+Table / floor — Floors, tables, order ↔ table, transfer table.
+Post–KOT amendment — Change line after send; delta kitchen ticket (ESC/POS or IoT) + audit log (DB or Odoo custom model).
+Kitchen / prep display — Subscribe to order line changes / prep state (no AI).
+Operations & back-office in POS
+Shift intelligence (non-AI) — Fixed reports: same shift last week, slow half-hours, zero-sale SKUs that sold prior day, cash variance with reason codes; charts from aggregated queries only.
+Supplier pulse (non-AI) — Reorder from orderpoint + last PO + last price + avg lead time; one-tap WhatsApp = prefilled sms: / https://wa.me?text= (no bot).
+Multi-location stock — See other warehouses; internal transfer (stock.picking) from POS.
+Theft & loss (non-AI) — Rule-based flags: void count, discount %, variance thresholds (from Strategy Part 5 “later”).
+Customer & hardware UX
+CLV card (non-AI) — 3 lines: total spent, last visit, top SKU; churn = simple rule (e.g. days since last order vs 90d average) — no model training.
+Live margin on lines — standard_price vs line price; color thresholds.
+Customer-facing display via QR — Short-lived session token; SSE or WebSocket to push cart total/lines; UPI deep link; payment confirm via webhook or manual confirm.
+Bill “undo / history” (non-AI) — In-memory or short-lived stack of cart mutations; optional sync only on final pay (like strategy “git for bill” without ML).
+Next-item suggestion (non-AI) — Weekly job: co-occurrence matrix from pos.order.line (counts only); suggest top pair — not the same as “ML”.
+Read/write split — Reports → read replica or cached aggregates; billing still Odoo.
+Public REST gateway — OpenAPI, API keys or OAuth2, rate limits, map to JSON-RPC (no AI).
+In-app support SLA — Tickets in Odoo helpdesk + visible countdown; no AI in the loop.
+Infra, security, scale
+Positional — VPN / device posture is ops, not a “feature” in app—but documented if you sell enterprise.
+Printer matrix — Certify the top 5 models you claim (Epson, TVS, Citizen, Star, Xprinter) with test receipts.
+Offline ≥ 4h — Queue depth, idempotency, and field testing; not a single feature flag but a test plan + caps.
+UPI — Static/dynamic QR on receipt + webhook or polling to mark paid in Odoo/UX.
+HR / people (if you need true Odoo hr.employee POS login)
+HR cashier login — hr.employee + POS PIN from Odoo, not only res.users (Gap Audit 4A); you may already approximate with your cashier PIN.
+Docs you should mark “done” in OdooPOS_Gap_Audit.md (so lists stay honest)
+Fiscal position (server + partner) — implemented in code after the audit was written.
+Much of Phase 4A “Hardening-Now” is already in the app: split, refunds, line notes, barcode, cash in/out (shift) — re-check each line in the file.
+Excluded from this list (AI-heavy, per your ask)
+
+WhatsApp menu updates driven by Claude to parse free text.
+Decisions screen driven by Claude-generated prose.
+Any “parse owner intent from natural language” as the main path.
+(You can still add a form-based or command-prefix menu update without AI; that would count as “non-AI” if you want it listed separately.)
+
+If you want this trimmed to a single next sprint (e.g. 10 tickets), say your vertical (retail vs restaurant) and I’ll order by impact

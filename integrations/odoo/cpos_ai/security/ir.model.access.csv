@@ -1,0 +1,4 @@
+id,name,model_id:id,group_id:id,perm_read,perm_write,perm_create,perm_unlink
+access_cpos_ai_receipt_pos_user,cpos.ai.receipt pos user,cpos_ai.model_cpos_ai_receipt,point_of_sale.group_pos_user,1,0,1,0
+access_cpos_ai_receipt_pos_manager,cpos.ai.receipt pos manager,cpos_ai.model_cpos_ai_receipt,point_of_sale.group_pos_manager,1,1,1,0
+access_cpos_ai_receipt_system,cpos.ai.receipt system,cpos_ai.model_cpos_ai_receipt,base.group_system,1,1,1,1

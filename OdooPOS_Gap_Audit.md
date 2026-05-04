@@ -43,6 +43,27 @@
 
 ---
 
+## Post-audit — implemented in cpos (Next.js) since this file
+
+Use this to reconcile the gap list with the current repo. Re-verify in code before a sales or compliance claim.
+
+| Item | Notes |
+|------|--------|
+| **Fiscal position (IGST / partner)** | `fiscal_position_id` on `pos.order` from customer `property_account_position_id` (+ session/config resolution where applicable) — `lib/fiscal.ts`, `order-builder`, `POST /api/orders` |
+| **Hardening (split, refunds, notes, barcode, shift cash)** | Split payments, refund API route, line notes, barcode path, session/shift cash flows are present in the app — confirm each feature flag and Odoo method per install |
+| **CLV (non-AI)** | `/api/customers/summary` — order count, lifetime value (`read_group`), last visit, **top SKU** (from `pos.order.line`), **churn** rule (days since last vs 90d / vs 1.5× average gap); `CartPanel` card |
+| **Cash rounding** | Odoo `pos.config` + `account.cash.rounding` + env `ODOO_CASH_ROUNDING_PRODUCT_ID`; `placeOrder` + receipt line |
+| **Live margin** | `standard_price` from Odoo + line margin in cart |
+| **UPI** | `GET /api/pos/upi` (VPA from env) + `POST /api/pos/upi/session` (client ref) + `tr=` in deep link. **`GET /api/pos/upi/payment-status`** (poll) and **`POST /api/pos/upi/webhook`** (optional `POS_UPI_WEBHOOK_SECRET`) so the BFF can mark the session **paid** and the POS can place the order without only manual ack; **`POST /api/pos/upi/confirm`** still logs manual with `clientRef` / `source`. **Not in repo:** bank→Odoo auto-posting of settlement (reconciliation still back office / your PSP→Odoo integration) |
+| **Cash tips** | Overpayment on cash: `tip_amount` + `is_tipped` on `pos.order` (Odoo 17), validation `amount_return + tip = amount_paid − amount_total`; receipt shows Tip line |
+| **On-account / pay later (customer receivable)** | `res.partner` `credit` + `credit_limit` in `/api/customers/summary`; customer chip + CLV; dedicated checkout flow; block without customer, block if over limit when a positive limit is known; `pos.payment.method` must exist in Odoo (name match + optional `NEXT_PUBLIC_POS_ON_ACCOUNT_NAMES`) |
+| **GSTR-1 / GST compliance entry** | `GET /api/compliance/gstr1` resolves a stable Odoo `openUrl` (env: `ODOO_GSTR1_URL` or `ODOO_GSTR1_ACTION_ID` / `ODOO_GSTR1_MENU_ID` + `ODOO_URL`). Settings → **Compliance** tab (managers / accountant / owner / reports) with honest copy; filing stays in Odoo back office. |
+| **Product variants (MVP)** | `product_tmpl_id` on `product.product` from Odoo; grid groups by template — one card with **From {price}**, `options` tag, **VariantPickerModal** to pick the correct `product.product`. Filter/search still on variant rows. Full Odoo `product.template` configurator (optional attributes matrix) not in scope. |
+
+**Still open vs blueprint (high level):** IRN IndexedDB queue, a single “one export” artifact from *this* stack (filing and most GST work still run in Odoo — see post-audit GSTR-1 / Compliance), **Odoo native combo POS lines**, **loyalty** at payment, **restaurant** tables/KOT, shift analytics, multi-warehouse from POS, public OpenAPI gateway, PSP→Odoo payment reconciliation, etc. *Items already in the post-audit table, including the variants MVP above, are not repeated here.*
+
+---
+
 ## ❌ Not Covered — Genuine Gaps
 
 These are real Odoo POS models and methods that exist natively and were not addressed in any phase.
@@ -58,6 +79,8 @@ The following are moved into immediate hardening scope because they directly aff
 3. Cash in / cash out session operations
 4. Order line notes (`pos.order.line.note`)
 5. Barcode scanner flow for high-throughput retail
+
+**Status in cpos:** All five are **implemented end-to-end** (see **Post-audit** and **Summary — Phase 4 vs this repo (reconciled)** below). Use this list as a **per-install verification** checklist, not a build backlog.
 
 These are no longer deferred as optional future enhancements.
 
@@ -564,74 +587,82 @@ const employee = employees.find(
 
 **Phase:** 4A
 
----
-
-## Summary — What Needs Phase 4
-
-| Gap | Effort | Who Needs It | Priority |
-|---|---|---|---|
-| Refunds / Returns | Low | Every shop | 🔴 Critical |
-| Split Payment UI | Low | Every shop | 🔴 Critical |
-| Order Line Notes | Low | Every restaurant | 🔴 Critical |
-| Barcode Scanner | Low | Every retail shop | 🔴 Critical |
-| Cash In / Cash Out | Low | Every shop | 🔴 Critical |
-| HR Employee / Cashier PIN | Low | Multi-cashier shops | 🔴 Critical |
-| Cash Rounding | Low | Every cash-heavy shop | 🟡 High |
-| Product Variants | Medium | Restaurants + retail | 🟡 High |
-| Fiscal Position (IGST) | Medium | B2B + inter-state | 🟡 High |
-| Loyalty Programs / Gift Cards | Medium | Retail + cafés | 🟡 High |
-| Customer Account / Pay Later | Medium | Kiranas + canteens | 🟡 High |
-| Combos (Odoo 17 native) | Medium | QSR + restaurants | 🟠 Medium |
-| Tip Handling | Low | Hotels + cafés | 🟠 Medium |
-| Table / Floor Management | High | Sit-down restaurants | 🟠 Medium |
-| Kitchen Display (Preparation) | High | Multi-station kitchens | 🟠 Medium |
-| Self-Order / Kiosk | High | High-volume dining | 🟢 Later |
+**Status in cpos (end-to-end):** **Implemented** — `GET` / `POST /api/pos/cashiers` loads `hr.employee` (when `module_pos_hr` and employees are linked on the open session’s `pos.config`) or `res.users` with `pos_security_pin`, verifies the PIN (hashed or plain, depending on Odoo), the `/app/login` gate arms the session, and `order-builder` sends `employee_id` / `user_id` on `pos.order` (`ManagerPinModal` for other gated actions). *Per-install re-verify:* employees assigned to the register, `basic_employee_ids` / `advanced_employee_ids` or user PINs, and matching Odoo version.
 
 ---
 
-## Phase 4 Build Sequence
+## Summary — Phase 4 vs this repo (reconciled)
 
-### Phase 4A — Complete the Core (must-have before any new customer)
+> The **Post-audit — implemented in cpos** table at the top of this file is the source of truth. The matrix below maps each roadmap gap to **E2E in cpos** = shipped in the Next.js POS + BFF and calling Odoo JSON-RPC. **Residual** means your database still needs the right modules, open session, payment methods, and env (not an automatic “app gap”).
 
-These are gaps that make Phase 1 incomplete for real-world use. Build these before anything else.
-
-1. **Barcode scanner** — 30 minutes. Pure frontend event listener. Already have product barcodes in the data.
-2. **Order line notes** — 1 hour. One field on `pos.order.line`. Add a long-press modal on cart items.
-3. **Split payment UI** — 2 hours. `statement_ids` already accepts multiple. Build the payment split screen.
-4. **Cash In / Cash Out** — 3 hours. Two Odoo wizard calls + a manager-gated modal.
-5. **Refunds / Returns** — 1 day. `pos.order.refund()` + negative order flow + receipt for return.
-6. **HR Employee PIN login** — 1 day. Load `hr.employee` on session start. PIN screen before billing.
-7. **Cash rounding** — 2 hours. One formula + one field on order payload.
-
-### Phase 4B — Business Model Completeness
-
-8. **Product variants** — 3 days. Template → variant picker modal. Most complex UI in Phase 4.
-9. **Fiscal position** — 2 days. Load fiscal positions + apply on inter-state customer selection.
-10. **Loyalty programs** — 3 days. `loyalty.program` + point display + reward application at billing.
-11. **Customer account / Pay Later** — 2 days. Payment method type check + outstanding balance display.
-12. **Tip handling** — 1 day. `tip_amount` field + overpayment flow.
-
-### Phase 4C — Restaurant-Specific (only if targeting restaurants)
-
-13. **Table / Floor management** — 1 week. `restaurant.floor` + `restaurant.table` + floor plan UI.
-14. **Kitchen display** — 1 week. `pos.preparation.display` + order status stream.
-15. **Self-order / Kiosk** — 2 weeks. Separate `/menu` page + customer order flow.
+| Gap | E2E in cpos | Residual (verify per install) |
+|-----|-------------|------------------------------|
+| Refunds / returns | **Yes** | `POST /api/orders/refund`, Orders page; `pos.order` must be refundable in Odoo |
+| Split payment | **Yes** | `SplitPayment` + `statement_ids` in order payload |
+| Order line notes | **Yes** | `customer_note` on lines, `CartPanel` UI |
+| Barcode | **Yes** | Scanner path in `Header` + `product.product.barcode` in catalog |
+| Cash in / out | **Yes** | `POST /api/session` with `cash_in_out`, shift / manager flow |
+| Cashier: HR + user PIN | **Yes** | `api/pos/cashiers` + `login` + `order-builder` |
+| Cash rounding | **Yes** | `api/pos/cash-rounding` + `ODOO_CASH_ROUNDING_PRODUCT_ID` + Odoo `account.cash.rounding` |
+| Fiscal position (IGST) | **Yes** | `fiscal.ts` + `order-builder` (see post-audit) |
+| On-account / pay later | **Yes** | `NEXT_PUBLIC_POS_ON_ACCOUNT_NAMES` + customer summary (see post-audit) |
+| Tips | **Yes** | Overpayment on cash, `tip_amount` / `is_tipped` (see post-audit) |
+| UPI, GSTR-1 entry, live margin, CLV | **Yes** (operational) | UPI: full bank settlement still in Odoo/ops; GSTR-1: opens back office; margin/CLV: read-only in UI |
+| **Product variants (picker)** | **Yes (MVP)** | Group by `product_tmpl_id`; one card, modal lists variants. Advanced template matrix UI not built |
+| **Loyalty / gift cards** | **No** | `loyalty.program` not in checkout path |
+| **Combos (Odoo 17 native)** | **No** | |
+| **Table / floor, kitchen, self-order** | **No** (Phase 4C) | GAP 12–15 in this file |
 
 ---
 
-## Final Coverage After Phase 4
+## Phase 4 build sequence — original plan vs this repo
+
+The numbered work below was the **intended** build order and effort. **As of the post-audit block**, most **4A** items and several **4B** items are **already implemented in this monorepo**. Rows marked **Not done** are the actual remaining backlog (variants, loyalty, combos, 4C restaurant). *(Original 30 min / 1 day estimates are historical only.)*
+
+### Phase 4A — Core daily operations
+
+| # | Item | Status in this repo |
+|---|------|---------------------|
+| 1 | Barcode | **Done** — `Header` + catalog |
+| 2 | Line notes | **Done** — `CartPanel` + payload |
+| 3 | Split payment | **Done** — `SplitPayment` + `placeOrder` + `order-builder` |
+| 4 | Cash in / out | **Done** — `api/session` + shift UI |
+| 5 | Refunds | **Done** — `api/orders/refund` + Orders UI |
+| 6 | Cashier PIN (HR + user) | **Done** — `api/pos/cashiers` + `app/login` + `order-builder` |
+| 7 | Cash rounding | **Done** — `lib/cart-cash-rounding` + `placeOrder` (cash) |
+
+### Phase 4B — Business model completeness
+
+| # | Item | Status in this repo |
+|---|------|---------------------|
+| 8 | Product variants | **MVP done** — template grouping + `VariantPickerModal`; full attribute matrix = future |
+| 9 | Fiscal position | **Done** — post-audit + `fiscal.ts` |
+| 10 | Loyalty | **Not done** |
+| 11 | On-account | **Done** — post-audit |
+| 12 | Tips | **Done** — post-audit + cash numpad |
+
+### Phase 4C — Restaurant
+
+| # | Item | Status in this repo |
+|---|------|---------------------|
+| 13 | Table / floor | **Not done** |
+| 14 | Kitchen display | **Not done** |
+| 15 | Self-order / kiosk | **Not done** |
+
+---
+
+## Final coverage (revised)
 
 ```
-Phase 1  →  Core billing loop works
-Phase 2  →  Sessions, roles, reports, IRN
-Phase 3  →  External integrations, AI, WhatsApp
-Phase 4A →  Every shop can run daily operations completely
-Phase 4B →  B2B, loyalty, variants, tax compliance complete
-Phase 4C →  Full restaurant mode end to end
+Phase 1  →  Core billing loop
+Phase 2  →  Sessions, roles, reports, IRN (IRN **offline queue** may still be open — see blueprint)
+Phase 3  →  Integrations, AI, WhatsApp (as enabled)
+Phase 4A  →  **Covered in cpos** for core store operations (see matrix above) — re-verify on each customer Odoo
+Phase 4B  →  **Partial** — fiscal, on-account, tips, rounding, margin, GSTR-1 link, UPI: **done**; **variants, loyalty, combos:** not done
+Phase 4C  →  **Not in this app** — use native Odoo restaurant or a future build (see GAP 12–15)
 ```
 
-After Phase 4C, every native Odoo POS model and method is surfaced.
-Nothing is left in the Odoo backend that a cashier or manager needs to touch.
+**Scope honesty:** The stack is a **BFF + POS UI**; Odoo is still the system of record. Filing, deep accounting, and some native modules (full restaurant, full loyalty) may **intentionally** stay in **Odoo back office**. The previous claim that after Phase 4C *“nothing is left in the Odoo backend that a cashier or manager needs to touch”* is **aspirational** and is **retracted**; use the post-audit table and the **Summary — Phase 4 vs this repo** matrix for sales and compliance language.
 
 ---
 
